@@ -35,6 +35,7 @@ func RunArtifactBlobCleanup(ctx context.Context) error {
 	var skippedStillReferenced int
 	var skippedMinAge int
 	var deleted int
+	var deletedKeys []string
 	var errs []error
 
 	flushDelete := func(batch []s3types.ObjectIdentifier) error {
@@ -46,9 +47,16 @@ func RunArtifactBlobCleanup(ctx context.Context) error {
 			return fmt.Errorf("deleting S3 objects: %w", err)
 		}
 		deleted += len(batch) - len(result.Errors)
+		failedKeys := make(map[string]struct{}, len(result.Errors))
 		for _, e := range result.Errors {
 			err := fmt.Errorf("failed to delete %s: %s", util.PtrDerefOrDefault(e.Key), util.PtrDerefOrDefault(e.Message))
 			errs = append(errs, err)
+			failedKeys[util.PtrDerefOrDefault(e.Key)] = struct{}{}
+		}
+		for _, obj := range batch {
+			if _, failed := failedKeys[util.PtrDerefOrDefault(obj.Key)]; !failed {
+				deletedKeys = append(deletedKeys, util.PtrDerefOrDefault(obj.Key))
+			}
 		}
 		return nil
 	}
@@ -87,6 +95,14 @@ func RunArtifactBlobCleanup(ctx context.Context) error {
 
 	if len(toDelete) > 0 {
 		if err := flushDelete(toDelete); err != nil {
+			return err
+		}
+	}
+
+	// The organizations that uploaded a removed blob possess it no longer, so that no manifest can
+	// still reference it.
+	if len(deletedKeys) > 0 {
+		if err := db.DeleteArtifactBlobsByDigests(ctx, deletedKeys); err != nil {
 			return err
 		}
 	}

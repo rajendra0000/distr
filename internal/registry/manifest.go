@@ -477,6 +477,15 @@ func (handler *manifests) handlePut(resp http.ResponseWriter, req *http.Request,
 		return regErrTagAlreadyExists
 	} else if errors.Is(err, imanifest.ErrTagInvalid) {
 		return regErrDenied(err.Error())
+	} else if errors.Is(err, imanifest.ErrBlobUnknown) {
+		// The distribution spec answers a manifest that references an unknown blob with
+		// 400 BLOB_UNKNOWN, unlike a blob read of an unknown digest, which is a 404.
+		return &regError{
+			Status:  http.StatusBadRequest,
+			Code:    "BLOB_UNKNOWN",
+			Message: err.Error(),
+			Error:   err,
+		}
 	} else if err != nil {
 		return regErrInternal(err)
 	}

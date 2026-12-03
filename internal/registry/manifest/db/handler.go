@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/distr-sh/distr/internal/auth"
 	"github.com/distr-sh/distr/internal/db"
@@ -16,6 +17,7 @@ import (
 	"github.com/distr-sh/distr/internal/types"
 	"github.com/google/uuid"
 	"github.com/opencontainers/go-digest"
+	ocimanifest "go.podman.io/image/v5/manifest"
 )
 
 type handler struct{}
@@ -244,6 +246,26 @@ func (h *handler) Put(
 			return fmt.Errorf("%w: tag %s already exists with different content", manifest.ErrTagAlreadyExists, reference)
 		} else if err := db.DeleteArtifactVersion(ctx, existingVersion.ArtifactID, existingVersion.Name); err != nil {
 			return err
+		}
+
+		// A manifest may only reference blobs the pushing organization possesses: it must have
+		// uploaded config and layer blobs itself, and the child manifests of a multi-image manifest
+		// must already be versions of the same artifact. Anything else would forge the association
+		// the blob read authorization relies on (GHSA-82q6-p4x6-j844).
+		blobDigests := make([]string, len(blobs))
+		for i, blob := range blobs {
+			blobDigests[i] = blob.Digest.String()
+		}
+		var unknownBlobs []string
+		if ocimanifest.MIMETypeIsMultiImage(manifestData.ContentType) {
+			unknownBlobs, err = db.FilterUnknownManifestDigests(ctx, artifact.ID, blobDigests)
+		} else {
+			unknownBlobs, err = db.FilterUnknownArtifactBlobs(ctx, *auth.CurrentOrgID(), blobDigests)
+		}
+		if err != nil {
+			return err
+		} else if len(unknownBlobs) > 0 {
+			return fmt.Errorf("%w: %s", manifest.ErrBlobUnknown, strings.Join(unknownBlobs, ", "))
 		}
 
 		if err := db.CreateArtifactVersion(ctx, &version); err != nil {

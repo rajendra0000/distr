@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/distr-sh/distr/internal/auth"
 	internalctx "github.com/distr-sh/distr/internal/context"
 	"github.com/distr-sh/distr/internal/db"
 	"github.com/distr-sh/distr/internal/distrerr"
@@ -446,6 +447,17 @@ func (w *deadlineWriter) extendDeadline() bool {
 	return w.err == nil
 }
 
+// recordArtifactBlob notes that the requesting organization possesses an uploaded blob, which is
+// what a manifest push is checked against before it may reference the blob. The write endpoints
+// are only reached with a principal, so a missing one is an error, not an anonymous upload.
+func recordArtifactBlob(ctx context.Context, h digest.Digest, size int64) error {
+	if principal, ok := auth.ArtifactsPrincipal(ctx); !ok {
+		return errors.New("blob upload completed without a principal")
+	} else {
+		return db.CreateArtifactBlob(ctx, *principal.CurrentOrgID(), h.String(), size)
+	}
+}
+
 func (b *blobs) handlePost(resp http.ResponseWriter, req *http.Request, repo, target, digestArg string) *regError {
 	bph, ok := b.blobHandler.(blob.BlobPutHandler)
 	if !ok {
@@ -480,6 +492,17 @@ func (b *blobs) handlePost(resp http.ResponseWriter, req *http.Request, repo, ta
 				log.Warn("Digest mismatch detected", zap.Error(err))
 				return regErrDigestMismatch
 			}
+			return regErrInternal(err)
+		}
+		size := req.ContentLength
+		if size < 0 {
+			if s, err := b.blobHandler.Stat(req.Context(), repo, h); err != nil {
+				return regErrInternal(err)
+			} else {
+				size = s
+			}
+		}
+		if err := recordArtifactBlob(req.Context(), h, size); err != nil {
 			return regErrInternal(err)
 		}
 		resp.Header().Set("Docker-Content-Digest", h.String())
@@ -618,6 +641,14 @@ func (b *blobs) handlePut(
 	} else if errors.Is(err, blob.ErrBadUpload) {
 		return regErrBlobUploadUnknown
 	} else if err != nil {
+		return regErrInternal(err)
+	}
+
+	size, err := b.blobHandler.Stat(req.Context(), repo, h)
+	if err != nil {
+		return regErrInternal(err)
+	}
+	if err := recordArtifactBlob(req.Context(), h, size); err != nil {
 		return regErrInternal(err)
 	}
 

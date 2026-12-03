@@ -901,6 +901,87 @@ func ArtifactBlobBelongsToPublicArtifact(
 	return belongs, nil
 }
 
+// CreateArtifactBlob records that the organization possesses the blob with the given digest. A
+// manifest push may only reference possessed blobs, which is what stops a manifest from naming a
+// digest only another organization has uploaded (GHSA-82q6-p4x6-j844). It is called when a client
+// blob upload completes, and never for blobs a pull-through sync stores.
+func CreateArtifactBlob(ctx context.Context, orgID uuid.UUID, blobDigest string, blobSize int64) error {
+	db := internalctx.GetDb(ctx)
+	_, err := db.Exec(
+		ctx,
+		`INSERT INTO ArtifactBlob (organization_id, digest, size) VALUES (@orgId, @digest, @size)
+		ON CONFLICT (organization_id, digest) DO NOTHING`,
+		pgx.NamedArgs{"orgId": orgID, "digest": blobDigest, "size": blobSize},
+	)
+	if err != nil {
+		return fmt.Errorf("could not insert ArtifactBlob: %w", err)
+	}
+	return nil
+}
+
+// DeleteArtifactBlobsByDigests drops the possession records of the given digests. The blob cleanup
+// calls it for the objects it removes from storage, so that a manifest cannot reference a blob that
+// no longer exists.
+func DeleteArtifactBlobsByDigests(ctx context.Context, digests []string) error {
+	db := internalctx.GetDb(ctx)
+	_, err := db.Exec(
+		ctx,
+		`DELETE FROM ArtifactBlob WHERE digest IN (SELECT d FROM unnest(@digests::text[]) AS d(d))`,
+		pgx.NamedArgs{"digests": digests},
+	)
+	if err != nil {
+		return fmt.Errorf("could not delete ArtifactBlob rows: %w", err)
+	}
+	return nil
+}
+
+// FilterUnknownArtifactBlobs returns the digests the organization does not possess.
+func FilterUnknownArtifactBlobs(ctx context.Context, orgID uuid.UUID, digests []string) ([]string, error) {
+	db := internalctx.GetDb(ctx)
+	rows, err := db.Query(
+		ctx,
+		`SELECT d FROM unnest(@digests::text[]) AS d(d)
+		WHERE NOT EXISTS (
+			SELECT 1 FROM ArtifactBlob ab WHERE ab.organization_id = @orgId AND ab.digest = d.d
+		)`,
+		pgx.NamedArgs{"orgId": orgID, "digests": digests},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not query ArtifactBlob: %w", err)
+	} else if unknown, err := pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return nil, fmt.Errorf("could not collect ArtifactBlob rows: %w", err)
+	} else {
+		return unknown, nil
+	}
+}
+
+// FilterUnknownManifestDigests returns the digests that are not the manifest of any version of the
+// artifact. The child manifests of a multi-image manifest must have been pushed to the same
+// repository before it, so they are versions of the same artifact.
+func FilterUnknownManifestDigests(
+	ctx context.Context,
+	artifactID uuid.UUID,
+	digests []string,
+) ([]string, error) {
+	db := internalctx.GetDb(ctx)
+	rows, err := db.Query(
+		ctx,
+		`SELECT d FROM unnest(@digests::text[]) AS d(d)
+		WHERE NOT EXISTS (
+			SELECT 1 FROM ArtifactVersion av
+			WHERE av.artifact_id = @artifactId AND av.manifest_blob_digest = d.d
+		)`,
+		pgx.NamedArgs{"artifactId": artifactID, "digests": digests},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not query ArtifactVersion: %w", err)
+	} else if unknown, err := pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return nil, fmt.Errorf("could not collect ArtifactVersion rows: %w", err)
+	} else {
+		return unknown, nil
+	}
+}
+
 func CheckEntitlementForArtifactBlob(ctx context.Context, digest, artifactName string,
 	customerOrganizationID uuid.UUID,
 	orgID uuid.UUID,
