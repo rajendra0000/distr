@@ -348,6 +348,13 @@ var RequireNonAccessToken = guard(func(r *http.Request) (respond.Responder, erro
 	return nil, nil
 })
 
+var RequireNonServiceAccount = guard(func(r *http.Request) (respond.Responder, error) {
+	if auth.Authentication.Require(r.Context()).IsServiceAccount() {
+		return respond.Forbidden("not available to service accounts"), nil
+	}
+	return nil, nil
+})
+
 // RequireNonLensContext rejects a request in a lens for what belongs to the user's membership rather than to the
 // organization the lens shows, such as personal access tokens.
 var RequireNonLensContext = guard(func(r *http.Request) (respond.Responder, error) {

@@ -21,7 +21,8 @@ const (
 	applicationOutputExpr = `a.id, a.created_at, a.organization_id, a.name, a.type, a.image_id, a.title_image_id,
 		a.versioning_strategy, a.allow_automatic_updates`
 	applicationVersionCreatorOutputExpr = `av.created_by_user_account_id, u.name AS created_by_name,
-		u.email AS created_by_email, u.image_id AS created_by_image_id`
+		CASE WHEN u.kind = 'user' THEN u.email END AS created_by_email, u.image_id AS created_by_image_id`
+	// a service account's backing user has a synthetic email that is never shown
 	applicationVersionCreatorJoin = ` LEFT JOIN UserAccount u ON av.created_by_user_account_id = u.id `
 	applicationVersionOutputExpr  = `av.id, av.created_at, av.archived_at, av.name, av.link_template, av.application_id,
 		av.chart_type, av.chart_name, av.chart_url, av.chart_version, ` + applicationVersionCreatorOutputExpr + `,
@@ -30,7 +31,7 @@ const (
 	// through the creator columns, which pgx scans positionally.
 	applicationVersionNestedRowExpr = `row(av.id, av.created_at, av.archived_at, av.name, av.link_template,
 		av.application_id, av.chart_type, av.chart_name, av.chart_url, av.chart_version,
-		av.created_by_user_account_id, u.name, u.email, u.image_id)`
+		av.created_by_user_account_id, u.name, CASE WHEN u.kind = 'user' THEN u.email END, u.image_id)`
 	applicationWithVersionsOutputExpr = applicationOutputExpr + `,
 		coalesce((
 			SELECT array_agg(` + applicationVersionNestedRowExpr + ` ORDER BY av.created_at ASC)

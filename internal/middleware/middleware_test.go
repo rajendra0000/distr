@@ -22,16 +22,42 @@ import (
 
 type fakeAuthInfo struct {
 	authinfo.AuthInfoWithUserAndOrganization
-	org           *types.Organization
-	customerOrgID *uuid.UUID
-	partnerOrgID  *uuid.UUID
-	isSuperAdmin  bool
+	org            *types.Organization
+	customerOrgID  *uuid.UUID
+	partnerOrgID   *uuid.UUID
+	isSuperAdmin   bool
+	serviceAccount bool
 }
 
 func (f fakeAuthInfo) CurrentOrg() *types.Organization  { return f.org }
 func (f fakeAuthInfo) CurrentCustomerOrgID() *uuid.UUID { return f.customerOrgID }
 func (f fakeAuthInfo) CurrentPartnerOrgID() *uuid.UUID  { return f.partnerOrgID }
 func (f fakeAuthInfo) IsSuperAdmin() bool               { return f.isSuperAdmin }
+func (f fakeAuthInfo) IsServiceAccount() bool           { return f.serviceAccount }
+
+func TestRequireNonServiceAccount(t *testing.T) {
+	serve := func(info fakeAuthInfo) *httptest.ResponseRecorder {
+		handler := RequireNonServiceAccount(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req = req.WithContext(auth.Authentication.NewContext(req.Context(), info))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("service account is forbidden", func(t *testing.T) {
+		g := NewWithT(t)
+		w := serve(fakeAuthInfo{serviceAccount: true})
+		g.Expect(w.Code).To(Equal(http.StatusForbidden))
+		g.Expect(w.Body.String()).To(ContainSubstring("service account"))
+	})
+
+	t.Run("user access token passes", func(t *testing.T) {
+		g := NewWithT(t)
+		w := serve(fakeAuthInfo{})
+		g.Expect(w.Code).To(Equal(http.StatusOK))
+	})
+}
 
 type countingReader struct {
 	io.Reader

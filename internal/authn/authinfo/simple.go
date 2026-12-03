@@ -23,6 +23,10 @@ type SimpleAuthInfo struct {
 	rawToken               any
 }
 
+// IsServiceAccount implements AuthInfo. A simple token always belongs to a user, never to a service
+// account; only DbAuthInfo can resolve one.
+func (i *SimpleAuthInfo) IsServiceAccount() bool { return false }
+
 // CurrentOrgID implements AuthInfo.
 func (i *SimpleAuthInfo) CurrentOrgID() *uuid.UUID { return i.organizationID }
 

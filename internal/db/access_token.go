@@ -19,19 +19,13 @@ import (
 const accessTokenOutputExpr = `
 	tok.id, tok.created_at, tok.expires_at, tok.key_is_credential, tok.key_last_used_at,
 	tok.last_used_at, tok.label, tok.key,
-	tok.user_account_id, tok.organization_id, tok.user_role AS token_user_role,
+	tok.user_account_id, tok.service_account_id, tok.organization_id, tok.user_role AS token_user_role,
 	CASE WHEN tok.secret_1_hash IS NOT NULL THEN
 		(tok.secret_1_hash, tok.secret_1_created_at, tok.secret_1_expires_at, tok.secret_1_last_used_at)
 	END AS secret_1,
 	CASE WHEN tok.secret_2_hash IS NOT NULL THEN
 		(tok.secret_2_hash, tok.secret_2_created_at, tok.secret_2_expires_at, tok.secret_2_last_used_at)
 	END AS secret_2
-`
-
-var accessTokenWithUserAccountOutputExpr = accessTokenOutputExpr + `,
-	(` + userAccountOutputExpr + `) AS user_account,
-	oua.user_role,
-	oua.customer_organization_id
 `
 
 func accessTokenSecretPrefix(slot types.AccessTokenSecretSlot) string {
@@ -49,20 +43,21 @@ func CreateAccessToken(ctx context.Context, token *types.AccessToken) error {
 	rows, err := db.Query(
 		ctx,
 		fmt.Sprintf(
-			`INSERT INTO AccessToken AS tok (label, key, user_account_id, organization_id, user_role,
-				secret_1_hash, secret_1_created_at, secret_1_expires_at)
-			VALUES (@label, @key, @userAccountId, @orgId, @userRole,
+			`INSERT INTO AccessToken AS tok (label, key, user_account_id, service_account_id, organization_id,
+				user_role, secret_1_hash, secret_1_created_at, secret_1_expires_at)
+			VALUES (@label, @key, @userAccountId, @serviceAccountId, @orgId, @userRole,
 				@secretHash, now(), @secretExpiresAt)
 			RETURNING %v`,
 			accessTokenOutputExpr),
 		pgx.NamedArgs{
-			"label":           token.Label,
-			"key":             token.Key[:],
-			"userAccountId":   token.UserAccountID,
-			"orgId":           token.OrganizationID,
-			"userRole":        token.UserRole,
-			"secretHash":      token.Secret1.Hash,
-			"secretExpiresAt": token.Secret1.ExpiresAt,
+			"label":            token.Label,
+			"key":              token.Key[:],
+			"userAccountId":    token.UserAccountID,
+			"serviceAccountId": token.ServiceAccountID,
+			"orgId":            token.OrganizationID,
+			"userRole":         token.UserRole,
+			"secretHash":       token.Secret1.Hash,
+			"secretExpiresAt":  token.Secret1.ExpiresAt,
 		},
 	)
 	if err != nil {
@@ -169,7 +164,7 @@ func GetAccessToken(ctx context.Context, id, userID, orgID uuid.UUID) (*types.Ac
 // wrong. The comparison is deliberately not constant-time, unlike one against a password hash,
 // because a digest of CSPRNG output only helps somebody who can invert SHA-256.
 func AuthenticateAccessToken(ctx context.Context, token authkey.Token) (
-	*types.AccessTokenWithUserAccount, error,
+	*types.AccessTokenWithOwner, error,
 ) {
 	db := internalctx.GetDb(ctx)
 	key := token.Key()
@@ -195,25 +190,43 @@ func AuthenticateAccessToken(ctx context.Context, token authkey.Token) (
 		args["hash"] = secure.Secret().Hash()
 	}
 
+	// A user-owned token authenticates only while its owner is still a member of the token's
+	// organization; a service-account token while its service account is in the token's
+	// organization. The owner subquery resolves exactly one of the two, because every token
+	// belongs to exactly one owner.
 	rows, err := db.Query(
 		ctx,
 		fmt.Sprintf(
 			`UPDATE AccessToken AS tok
 			SET last_used_at = now()%v
-			FROM UserAccount u, Organization_UserAccount oua
+			FROM (
+				SELECT t.id AS access_token_id, (`+userAccountOutputExpr+`) AS user_account,
+					NULL AS service_account, oua.user_role, oua.customer_organization_id
+				FROM AccessToken t
+				JOIN UserAccount u ON u.id = t.user_account_id
+				JOIN Organization_UserAccount oua ON oua.user_account_id = t.user_account_id
+					AND oua.organization_id = t.organization_id
+				WHERE t.key = @key
+				UNION ALL
+				SELECT t.id, NULL, (`+serviceAccountOutputExpr+`), sa.user_role, NULL
+				FROM AccessToken t
+				JOIN ServiceAccount sa ON sa.id = t.service_account_id
+					AND sa.organization_id = t.organization_id
+				WHERE t.key = @key
+			) owner
 			WHERE tok.key = @key
-				AND u.id = tok.user_account_id
-				AND oua.user_account_id = tok.user_account_id AND oua.organization_id = tok.organization_id
+				AND tok.id = owner.access_token_id
 				AND (%v)
-			RETURNING %v`,
-			secretExpr, secretCondition, accessTokenWithUserAccountOutputExpr,
+			RETURNING %v, owner.user_account AS user_account, owner.service_account AS service_account,
+				owner.user_role, owner.customer_organization_id`,
+			secretExpr, secretCondition, accessTokenOutputExpr,
 		),
 		args,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("error querying access token: %w", err)
 	}
-	if result, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[types.AccessTokenWithUserAccount]); err != nil {
+	if result, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[types.AccessTokenWithOwner]); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = distrerr.ErrNotFound
 		}

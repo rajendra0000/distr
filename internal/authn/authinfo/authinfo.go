@@ -51,6 +51,10 @@ type AuthInfoWithOrganization interface {
 type AuthInfoWithUserAndOrganization interface {
 	AuthInfoWithOrganization
 	CurrentUser() *types.UserAccount
+	// IsServiceAccount reports whether the principal is a service account acting through one of its
+	// access tokens. Middleware uses it to keep service accounts out of endpoints that manage user
+	// identities or other service accounts.
+	IsServiceAccount() bool
 	// CurrentCustomerOrg is nil for every member of the vendor or a partner organization.
 	CurrentCustomerOrg() *types.CustomerOrganization
 	// LensCustomerOrg is the customer organization a request looks at through a lens, nil outside of a lens. It is

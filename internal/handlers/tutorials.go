@@ -28,7 +28,8 @@ func TutorialsRouter(r chiopenapi.Router) {
 	r.Get("/", respond.Handler(getTutorialProgresses))
 	r.Route("/{tutorial}", func(r chiopenapi.Router) {
 		r.Get("/", respond.Handler(getTutorialProgress))
-		r.With(middleware.BlockSuperAdmin).Put("/", respond.Handler(saveTutorialProgress))
+		r.With(middleware.BlockSuperAdmin, middleware.RequireNonServiceAccount).
+			Put("/", respond.Handler(saveTutorialProgress))
 	})
 }
 

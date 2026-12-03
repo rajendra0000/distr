@@ -49,9 +49,11 @@ type AccessToken struct {
 	Key             authkey.Key        `db:"key"`
 	Secret1         *AccessTokenSecret `db:"secret_1"`
 	Secret2         *AccessTokenSecret `db:"secret_2"`
-	UserAccountID   uuid.UUID          `db:"user_account_id"`
-	OrganizationID  uuid.UUID          `db:"organization_id"`
-	UserRole        *UserRole          `db:"token_user_role"`
+	// A token belongs to exactly one owner: either a user account (a PAT) or a service account.
+	UserAccountID    *uuid.UUID `db:"user_account_id"`
+	ServiceAccountID *uuid.UUID `db:"service_account_id"`
+	OrganizationID   uuid.UUID  `db:"organization_id"`
+	UserRole         *UserRole  `db:"token_user_role"`
 }
 
 func (tok AccessToken) Secret(slot AccessTokenSecretSlot) *AccessTokenSecret {
@@ -105,19 +107,22 @@ func AccessTokenRoleAllowed(tokenRole, callerRole *UserRole, membershipRole User
 	return !effective.GreaterThan(*callerRole)
 }
 
-type AccessTokenWithUserAccount struct {
+// AccessTokenWithOwner is a token together with what it belongs to: either a user account (with its
+// membership in the token's organization) or a service account. Exactly one of the two is set.
+type AccessTokenWithOwner struct {
 	AccessToken
-	UserAccount            UserAccount `db:"user_account"`
-	UserRole               UserRole    `db:"user_role"`
-	CustomerOrganizationID *uuid.UUID  `db:"customer_organization_id"`
+	UserAccount            *UserAccount    `db:"user_account"`
+	ServiceAccount         *ServiceAccount `db:"service_account"`
+	UserRole               UserRole        `db:"user_role"`
+	CustomerOrganizationID *uuid.UUID      `db:"customer_organization_id"`
 }
 
 // EffectiveUserRole returns the role this token may act under, capped at the
-// user's current role in the organization. If the token does not have an
-// explicit role, the user's current role is used as-is. The cap is re-applied
-// on every authenticated request, so demoting the user automatically lowers
+// owner's current role in the organization. If the token does not have an
+// explicit role, the owner's role is used as-is. The cap is re-applied
+// on every authenticated request, so demoting the owner automatically lowers
 // the effective role of all their existing tokens.
-func (tok AccessTokenWithUserAccount) EffectiveUserRole() UserRole {
+func (tok AccessTokenWithOwner) EffectiveUserRole() UserRole {
 	if tok.AccessToken.UserRole != nil && !tok.AccessToken.UserRole.GreaterThan(tok.UserRole) {
 		return *tok.AccessToken.UserRole
 	}

@@ -28,7 +28,10 @@ func SettingsRouter(r chiopenapi.Router) {
 	r.Route("/user", func(r chiopenapi.Router) {
 		r.WithOptions(option.GroupTags("Settings"))
 
-		r.Post("/", respond.Handler(userSettingsUpdateHandler)).
+		// A service account's backing user must never be written through this endpoint, so it is
+		// closed to service accounts while user PATs keep the access they already had.
+		r.With(middleware.RequireNonServiceAccount).
+			Post("/", respond.Handler(userSettingsUpdateHandler)).
 			With(option.Description("Update user settings")).
 			With(option.Request(api.UpdateUserAccountRequest{})).
 			With(option.Response(http.StatusOK, types.UserAccount{}))
@@ -44,7 +47,8 @@ func SettingsRouter(r chiopenapi.Router) {
 				OIDCIdentityID uuid.UUID `path:"oidcIdentityId"`
 			}
 
-			r.Get("/", respond.Handler(getOIDCIdentitiesHandler)).
+			r.With(middleware.RequireNonServiceAccount).
+				Get("/", respond.Handler(getOIDCIdentitiesHandler)).
 				With(option.Description("List the identity provider accounts connected to the current user")).
 				With(option.Response(http.StatusOK, []api.UserAccountOIDCIdentity{}))
 
@@ -72,17 +76,20 @@ func SettingsRouter(r chiopenapi.Router) {
 			With(option.Request(api.EnableMFARequest{})).
 			With(option.Response(http.StatusOK, api.EnableMFAResponse{}))
 
-		r.Post("/disable", respond.Handler(mfaDisableHandler)).
+		r.With(middleware.RequireNonServiceAccount).
+			Post("/disable", respond.Handler(mfaDisableHandler)).
 			With(option.Description(
 				"Disable MFA for the current user. This will also remove the TOTP secret and all recovery codes")).
 			With(option.Request(api.DisableMFARequest{}))
 
-		r.Post("/recovery-codes/regenerate", respond.Handler(mfaRegenerateRecoveryCodesHandler)).
+		r.With(middleware.RequireNonServiceAccount).
+			Post("/recovery-codes/regenerate", respond.Handler(mfaRegenerateRecoveryCodesHandler)).
 			With(option.Description("Regenerate all recovery codes. This invalidates all existing codes")).
 			With(option.Request(api.RegenerateMFARecoveryCodesRequest{})).
 			With(option.Response(http.StatusOK, api.RegenerateMFARecoveryCodesResponse{}))
 
-		r.Get("/recovery-codes/status", respond.Handler(mfaRecoveryCodesStatusHandler)).
+		r.With(middleware.RequireNonServiceAccount).
+			Get("/recovery-codes/status", respond.Handler(mfaRecoveryCodesStatusHandler)).
 			With(option.Description("Get the count of remaining unused recovery codes")).
 			With(option.Response(http.StatusOK, api.MFARecoveryCodesStatusResponse{}))
 	})

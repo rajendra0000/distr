@@ -21,6 +21,19 @@ func FromAuthKey(ctx context.Context, token authkey.Token) (AuthInfo, error) {
 	}
 
 	role := at.EffectiveUserRole()
+	if at.ServiceAccount != nil {
+		// A service-account token carries the service account's ID where a user token carries the
+		// user's ID. DbAuthenticator recognizes it by the missing membership and loads the service
+		// account instead.
+		return &SimpleAuthInfo{
+			userID:         at.ServiceAccount.ID,
+			organizationID: &at.OrganizationID,
+			emailVerified:  true,
+			isAccessToken:  true,
+			userRole:       &role,
+			rawToken:       token,
+		}, nil
+	}
 	return &SimpleAuthInfo{
 		userID:                 at.UserAccount.ID,
 		userEmail:              at.UserAccount.Email,

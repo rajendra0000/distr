@@ -48,9 +48,10 @@ func createAccessTokenHandler(r *http.Request) (respond.Responder, error) {
 	} else if newToken, err := authkey.NewToken(); err != nil {
 		return nil, fmt.Errorf("error creating token: %w", err)
 	} else {
+		userID := auth.CurrentUserID()
 		token := types.AccessToken{
 			Label:         request.Label,
-			UserAccountID: auth.CurrentUserID(),
+			UserAccountID: &userID,
 			Key:           newToken.Key(),
 			Secret1: &types.AccessTokenSecret{
 				Hash:      newToken.Secret().Hash(),

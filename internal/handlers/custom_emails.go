@@ -38,7 +38,8 @@ func CustomEmailsRouter(r chiopenapi.Router) {
 			With(option.Response(http.StatusOK, api.CustomEmailConfiguration{}))
 		r.Delete("/", respond.Handler(deleteCustomEmailConfigurationHandler)).
 			With(option.Description("Delete the email configuration of the current organization"))
-		r.Post("/test", respond.Handler(testCustomEmailConfigurationHandler)).
+		r.With(middleware.RequireNonServiceAccount).
+			Post("/test", respond.Handler(testCustomEmailConfigurationHandler)).
 			With(option.Description("Send a test email to the current user with the given email configuration")).
 			With(option.Request(api.TestCustomEmailConfigurationRequest{}))
 	})

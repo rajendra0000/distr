@@ -28,6 +28,8 @@ func TestValidateEmail(t *testing.T) {
 		"user@.example.com",
 		"user@example.com.",
 		"user@example..com",
+		"sa-123@service-accounts.invalid",
+		"User@Service-Accounts.Invalid",
 	} {
 		g.Expect(validation.ValidateEmail(email)).To(HaveOccurred(), email)
 	}

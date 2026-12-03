@@ -18,6 +18,12 @@ type DbAuthInfo struct {
 	org             *types.OrganizationWithBranding
 	customerOrg     *types.CustomerOrganization
 	lensCustomerOrg *types.CustomerOrganization
+	serviceAccount  bool
+}
+
+// IsServiceAccount implements AuthInfoWithUserAndOrganization.
+func (a DbAuthInfo) IsServiceAccount() bool {
+	return a.serviceAccount
 }
 
 func (a DbAuthInfo) CurrentUser() *types.UserAccount {
@@ -100,6 +106,14 @@ func DbAuthenticator() authn.Authenticator[AuthInfo, AuthInfoWithUserAndOrganiza
 					*a.CurrentOrgID(),
 					a.CurrentCustomerOrgID(),
 				); errors.Is(err, distrerr.ErrNotFound) {
+					// No membership: the credential may belong to a service account, which carries
+					// the service account's ID where a user credential carries the user's ID.
+					if sa, saErr := db.GetServiceAccountByID(ctx, a.CurrentUserID(), *a.CurrentOrgID()); saErr == nil {
+						return serviceAccountAuthInfo(ctx, a, sa)
+					} else if !errors.Is(saErr, distrerr.ErrNotFound) {
+						// A database error must surface as a 500, not look like a bad credential.
+						return nil, saErr
+					}
 					return nil, authn.ErrBadAuthentication
 				} else if err != nil {
 					return nil, err
@@ -228,4 +242,34 @@ func DropUser() authn.Authenticator[AuthInfoWithUserAndOrganization, AuthInfoWit
 		return a, nil
 	}
 	return authn.AuthenticatorFunc[AuthInfoWithUserAndOrganization, AuthInfoWithOrganization](fn)
+}
+
+// serviceAccountAuthInfo builds the authentication of a service-account token. The service account
+// appears as a synthetic user account carrying its ID and name, so handlers that stamp an actor
+// record the bot by name. The role carried by the credential was already capped at the service
+// account's current role when the token authenticated.
+func serviceAccountAuthInfo(
+	ctx context.Context,
+	a AuthInfo,
+	sa *types.ServiceAccount,
+) (AuthInfoWithUserAndOrganization, error) {
+	org, err := db.GetOrganizationWithBranding(ctx, *a.CurrentOrgID())
+	if errors.Is(err, distrerr.ErrNotFound) {
+		return nil, authn.ErrBadAuthentication
+	} else if err != nil {
+		return nil, err
+	}
+	return &DbAuthInfo{
+		AuthInfo: &SimpleAuthInfo{
+			userID:         sa.UserAccountID,
+			organizationID: a.CurrentOrgID(),
+			emailVerified:  true,
+			isAccessToken:  true,
+			userRole:       a.CurrentUserRole(),
+			rawToken:       a.Token(),
+		},
+		user:           &types.UserAccount{ID: sa.UserAccountID, Name: sa.Name, EmailVerified: true},
+		org:            org,
+		serviceAccount: true,
+	}, nil
 }

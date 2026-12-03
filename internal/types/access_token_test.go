@@ -9,8 +9,8 @@ import (
 func TestEffectiveUserRole(t *testing.T) {
 	g := NewWithT(t)
 
-	mk := func(tokenRole *UserRole, orgRole UserRole) AccessTokenWithUserAccount {
-		return AccessTokenWithUserAccount{
+	mk := func(tokenRole *UserRole, orgRole UserRole) AccessTokenWithOwner {
+		return AccessTokenWithOwner{
 			AccessToken: AccessToken{UserRole: tokenRole},
 			UserRole:    orgRole,
 		}
@@ -50,4 +50,25 @@ func TestAccessTokenRoleAllowed(t *testing.T) {
 
 	// A caller whose own role is unknown gets nothing.
 	g.Expect(AccessTokenRoleAllowed(new(UserRoleReadOnly), nil, UserRoleReadOnly)).To(BeFalse())
+}
+
+func TestEffectiveUserRoleServiceAccount(t *testing.T) {
+	g := NewWithT(t)
+
+	mk := func(tokenRole *UserRole, serviceAccountRole UserRole) AccessTokenWithOwner {
+		return AccessTokenWithOwner{
+			AccessToken:    AccessToken{UserRole: tokenRole},
+			ServiceAccount: &ServiceAccount{Name: "ci-bot"},
+			UserRole:       serviceAccountRole,
+		}
+	}
+
+	// A token with no explicit role acts under the service account's current role.
+	g.Expect(mk(nil, UserRoleReadWrite).EffectiveUserRole()).To(Equal(UserRoleReadWrite))
+
+	// An explicit token role below the service account's role is kept.
+	g.Expect(mk(new(UserRoleReadOnly), UserRoleReadWrite).EffectiveUserRole()).To(Equal(UserRoleReadOnly))
+
+	// Demoting the service account lowers the effective role of its existing tokens.
+	g.Expect(mk(new(UserRoleReadWrite), UserRoleReadOnly).EffectiveUserRole()).To(Equal(UserRoleReadOnly))
 }
