@@ -39,6 +39,9 @@ type Organization struct {
 	// its customer's artifact entitlements include. Listing artifacts, tags and referrers stays narrowed to the
 	// entitlements.
 	ControllerArtifactEntitlementBypassEnabled bool `db:"controller_artifact_entitlement_bypass_enabled" json:"-"`
+	// DefaultControllerResources is the organization-wide default for the controller's CPU and memory
+	// requests and limits, applied to Kubernetes deployment targets that do not set their own resources.
+	DefaultControllerResources *DeploymentTargetResources `db:"default_controller_resources" json:"defaultControllerResources,omitempty"`
 }
 
 func (org *Organization) ConnectScripts(deploymentType DeploymentType) (pre string, post string) {

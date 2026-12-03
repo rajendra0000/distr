@@ -42,7 +42,13 @@ var (
 		` + organizationStripeSecret.IsSetValue("o") + `,
 		o.controller_image_repository,
 		o.registry_redirect_enabled,
-		o.controller_artifact_entitlement_bypass_enabled
+		o.controller_artifact_entitlement_bypass_enabled,
+		CASE WHEN o.default_controller_resources_cpu_request IS NOT NULL THEN (
+			o.default_controller_resources_cpu_request,
+			o.default_controller_resources_memory_request,
+			o.default_controller_resources_cpu_limit,
+			o.default_controller_resources_memory_limit
+		) END
 	`
 	organizationWithUserRoleOutputExpr = organizationOutputExpr + `,
 		j.user_role,
@@ -136,6 +142,11 @@ func UpdateOrganization(ctx context.Context, org *types.Organization) error {
 		return fmt.Errorf("could not encrypt Stripe webhook secret: %w", err)
 	}
 	db := internalctx.GetDb(ctx)
+	var dcrCPURequest, dcrMemoryRequest, dcrCPULimit, dcrMemoryLimit *string
+	if r := org.DefaultControllerResources; r != nil {
+		dcrCPURequest, dcrMemoryRequest, dcrCPULimit, dcrMemoryLimit =
+			&r.CPURequest, &r.MemoryRequest, &r.CPULimit, &r.MemoryLimit
+	}
 	rows, err := db.Query(ctx,
 		`UPDATE Organization AS o
 		SET
@@ -156,6 +167,10 @@ func UpdateOrganization(ctx context.Context, org *types.Organization) error {
 			kubernetes_post_connect_script = @kubernetes_post_connect_script,
 			controller_image_repository = @controller_image_repository,
 			controller_artifact_entitlement_bypass_enabled = @controller_artifact_entitlement_bypass_enabled,
+			default_controller_resources_cpu_request = @default_controller_resources_cpu_request,
+			default_controller_resources_memory_request = @default_controller_resources_memory_request,
+			default_controller_resources_cpu_limit = @default_controller_resources_cpu_limit,
+			default_controller_resources_memory_limit = @default_controller_resources_memory_limit,
 			stripe_webhook_secret = NULL,
 			stripe_webhook_secret_enc = @stripe_webhook_secret_enc
 		WHERE id = @id
@@ -179,6 +194,10 @@ func UpdateOrganization(ctx context.Context, org *types.Organization) error {
 			"kubernetes_post_connect_script":                 org.KubernetesPostConnectScript,
 			"controller_image_repository":                    org.ControllerImageRepository,
 			"controller_artifact_entitlement_bypass_enabled": org.ControllerArtifactEntitlementBypassEnabled,
+			"default_controller_resources_cpu_request":       dcrCPURequest,
+			"default_controller_resources_memory_request":    dcrMemoryRequest,
+			"default_controller_resources_cpu_limit":         dcrCPULimit,
+			"default_controller_resources_memory_limit":      dcrMemoryLimit,
 			"stripe_webhook_secret_enc":                      stripeWebhookSecretEnc,
 		},
 	)

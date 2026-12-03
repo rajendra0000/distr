@@ -102,6 +102,8 @@ func updateOrganization(r *http.Request) (respond.Responder, error) {
 		return resp, nil
 	} else if err := body.ValidateControllerImageRepository(); err != nil {
 		return respond.BadRequest(err.Error()), nil
+	} else if err := body.ValidateDefaultControllerResources(); err != nil {
+		return respond.BadRequest(err.Error()), nil
 	} else if resp, err := runTxRR(ctx, func(ctx context.Context) (respond.Responder, error) {
 		var err error
 		if org, err = db.GetOrganizationByID(ctx, *auth.CurrentOrgID()); err != nil {
@@ -183,6 +185,13 @@ func applyOrganizationUpdate(
 
 	if !util.PtrEq(org.KubernetesPostConnectScript, request.KubernetesPostConnectScript) {
 		org.KubernetesPostConnectScript = request.KubernetesPostConnectScript
+		needsUpdate = true
+	}
+
+	if newDefaultResources := mapping.PtrOrNil(
+		request.DefaultControllerResources, mapping.DeploymentTargetResourcesToInternal,
+	); !util.PtrEq(org.DefaultControllerResources, newDefaultResources) {
+		org.DefaultControllerResources = newDefaultResources
 		needsUpdate = true
 	}
 

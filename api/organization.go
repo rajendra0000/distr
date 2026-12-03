@@ -1,10 +1,13 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 
 	"github.com/distr-sh/distr/internal/types"
 	"github.com/distr-sh/distr/internal/validation"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 type UpdateOrganizationRequest struct {
@@ -19,6 +22,9 @@ type UpdateOrganizationRequest struct {
 	PrePostScriptsEnabled                      bool    `json:"prePostScriptsEnabled"`
 	ControllerImageRepository                  *string `json:"controllerImageRepository"`
 	ControllerArtifactEntitlementBypassEnabled bool    `json:"controllerArtifactEntitlementBypassEnabled"`
+	// DefaultControllerResources is the organization-wide default controller resource configuration.
+	// A null value clears the default; when set, all four fields are required.
+	DefaultControllerResources *DeploymentTargetResources `json:"defaultControllerResources"`
 }
 
 func (r *UpdateOrganizationRequest) Normalize() {
@@ -37,6 +43,37 @@ func (r *UpdateOrganizationRequest) ValidateControllerImageRepository() error {
 		return nil
 	}
 	return validation.ValidateImageRepository(*r.ControllerImageRepository)
+}
+
+func (r *UpdateOrganizationRequest) ValidateDefaultControllerResources() error {
+	resources := r.DefaultControllerResources
+	if resources == nil {
+		return nil
+	}
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"CPU request", resources.CPURequest},
+		{"memory request", resources.MemoryRequest},
+		{"CPU limit", resources.CPULimit},
+		{"memory limit", resources.MemoryLimit},
+	}
+	quantities := make(map[string]*resource.Quantity, len(fields))
+	for _, f := range fields {
+		if quantity, err := resource.ParseQuantity(f.value); err != nil {
+			return fmt.Errorf("failed to parse %s: %w", f.name, err)
+		} else {
+			quantities[f.name] = &quantity
+		}
+	}
+	if quantities["CPU request"].Cmp(*quantities["CPU limit"]) > 0 {
+		return errors.New("CPU request must not exceed CPU limit")
+	}
+	if quantities["memory request"].Cmp(*quantities["memory limit"]) > 0 {
+		return errors.New("memory request must not exceed memory limit")
+	}
+	return nil
 }
 
 type OrganizationResponse struct {

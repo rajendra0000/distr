@@ -35,6 +35,21 @@ func Get(
 	}
 }
 
+// controllerResources returns the CPU and memory settings for the controller. A target's own resources
+// always win. Kubernetes targets without their own inherit the organization-wide default; docker targets
+// never have resources.
+func controllerResources(
+	deploymentTarget types.DeploymentTargetFull,
+	org types.OrganizationWithBranding,
+) *types.DeploymentTargetResources {
+	if deploymentTarget.Resources != nil {
+		return deploymentTarget.Resources
+	} else if deploymentTarget.Type == types.DeploymentTypeKubernetes {
+		return org.DefaultControllerResources
+	}
+	return nil
+}
+
 func getTemplateData(
 	ctx context.Context,
 	deploymentTarget types.DeploymentTargetFull,
@@ -96,8 +111,8 @@ func getTemplateData(
 	if deploymentTarget.Scope != nil {
 		result["targetScope"] = *deploymentTarget.Scope
 	}
-	if deploymentTarget.Resources != nil {
-		result["targetResources"] = deploymentTarget.Resources
+	if resources := controllerResources(deploymentTarget, org); resources != nil {
+		result["targetResources"] = resources
 	}
 	if len(deploymentTarget.PodAnnotations) > 0 {
 		if err := setJSON(result, "podAnnotations", deploymentTarget.PodAnnotations); err != nil {

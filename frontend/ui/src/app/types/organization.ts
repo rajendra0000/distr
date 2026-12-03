@@ -1,4 +1,4 @@
-import {BaseModel, Named, UserRole} from '@distr-sh/distr-sdk';
+import {BaseModel, DeploymentTargetResources, Named, UserRole} from '@distr-sh/distr-sdk';
 import {isExpiredSubscription, PlanManagedFeature, SubscriptionType} from './subscription';
 
 /**
@@ -29,6 +29,7 @@ export interface UpdateOrganizationRequest {
   prePostScriptsEnabled: boolean;
   controllerImageRepository?: string;
   controllerArtifactEntitlementBypassEnabled: boolean;
+  defaultControllerResources?: DeploymentTargetResources | null;
 }
 
 export interface Organization extends BaseModel, Named {
@@ -51,6 +52,7 @@ export interface Organization extends BaseModel, Named {
   controllerImageRepository?: string;
   defaultControllerImageRepository: string;
   controllerArtifactEntitlementBypassEnabled: boolean;
+  defaultControllerResources?: DeploymentTargetResources | null;
 }
 
 export interface OrganizationWithUserRole extends Organization {

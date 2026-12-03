@@ -8,6 +8,7 @@ import {firstValueFrom, startWith} from 'rxjs';
 import {WEBSITE_URL} from '../../../constants';
 import {getFormDisplayedError} from '../../../util/errors';
 import {slugMaxLength, slugPattern} from '../../../util/slug';
+import {RESOURCE_QUANTITY_REGEX} from '../../../util/validation';
 import {DeleteOrganizationComponent} from '../../components/delete-organization/delete-organization.component';
 import {EditorComponent} from '../../components/editor.component';
 import {PillTabBarComponent} from '../../components/pill-tab-bar.component';
@@ -88,6 +89,13 @@ export class GeneralSettingsComponent implements OnInit {
     controllerImageRepositoryEnabled: this.fb.control<boolean>(false),
     controllerImageRepository: this.fb.control<string | undefined>(undefined),
     controllerArtifactEntitlementBypassEnabled: this.fb.control<boolean>(false),
+    defaultControllerResourcesEnabled: this.fb.control<boolean>(false),
+    defaultControllerResources: this.fb.group({
+      cpuRequest: this.fb.control('100m', [Validators.required, Validators.pattern(RESOURCE_QUANTITY_REGEX)]),
+      memoryRequest: this.fb.control('256Mi', [Validators.required, Validators.pattern(RESOURCE_QUANTITY_REGEX)]),
+      cpuLimit: this.fb.control('1', [Validators.required, Validators.pattern(RESOURCE_QUANTITY_REGEX)]),
+      memoryLimit: this.fb.control('256Mi', [Validators.required, Validators.pattern(RESOURCE_QUANTITY_REGEX)]),
+    }),
   });
   formLoading = signal(false);
 
@@ -114,6 +122,13 @@ export class GeneralSettingsComponent implements OnInit {
     {initialValue: false}
   );
 
+  protected readonly isDefaultControllerResourcesEnabled = toSignal(
+    this.form.controls.defaultControllerResourcesEnabled.valueChanges.pipe(
+      startWith(this.form.controls.defaultControllerResourcesEnabled.value)
+    ),
+    {initialValue: false}
+  );
+
   async ngOnInit() {
     try {
       this.organization = await firstValueFrom(this.organizationService.get());
@@ -125,6 +140,13 @@ export class GeneralSettingsComponent implements OnInit {
         artifactVersionMutable: this.organization.features?.includes('artifact_version_mutable') ?? false,
         prePostScriptsEnabled: this.organization.features?.includes('pre_post_scripts') ?? false,
         controllerImageRepositoryEnabled: !!this.organization.controllerImageRepository,
+        defaultControllerResourcesEnabled: !!this.organization.defaultControllerResources,
+        defaultControllerResources: this.organization.defaultControllerResources ?? {
+          cpuRequest: '100m',
+          memoryRequest: '256Mi',
+          cpuLimit: '1',
+          memoryLimit: '256Mi',
+        },
       });
     } catch (e) {
       const msg = getFormDisplayedError(e);
@@ -166,17 +188,25 @@ export class GeneralSettingsComponent implements OnInit {
 
       this.formLoading.set(true);
       try {
-        const {controllerImageRepositoryEnabled, controllerImageRepository, ...request} = formValue;
+        const {
+          controllerImageRepositoryEnabled,
+          controllerImageRepository,
+          defaultControllerResourcesEnabled,
+          defaultControllerResources,
+          ...request
+        } = formValue;
         this.organization = await firstValueFrom(
           this.organizationService.update({
             ...this.organization!,
             ...request,
             controllerImageRepository: (controllerImageRepositoryEnabled && controllerImageRepository) || undefined,
+            defaultControllerResources: defaultControllerResourcesEnabled ? defaultControllerResources : null,
           })
         );
         this.form.patchValue({
           controllerImageRepositoryEnabled: !!this.organization.controllerImageRepository,
           controllerImageRepository: this.organization.controllerImageRepository,
+          defaultControllerResourcesEnabled: !!this.organization.defaultControllerResources,
         });
         this.toast.success('Settings saved successfully');
       } catch (e) {

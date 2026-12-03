@@ -115,6 +115,67 @@
         }
       </div>
 
+      <div>
+        <input
+          formControlName="defaultControllerResourcesEnabled"
+          id="defaultControllerResourcesEnabled"
+          type="checkbox"
+          class="distr-checkbox" />
+        <label
+          for="defaultControllerResourcesEnabled"
+          class="ms-2 text-sm font-medium text-gray-900 dark:text-gray-300">
+          Set default controller resources
+        </label>
+        <p class="mt-1 mb-3 text-xs font-normal text-gray-500 dark:text-gray-400">
+          Applied to every Kubernetes deployment target that does not set its own custom resources. Targets with custom
+          resources are not affected. Existing controllers pick up the default with their next update.
+        </p>
+        @if (isDefaultControllerResourcesEnabled()) {
+          <div formGroupName="defaultControllerResources" class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="defaultControllerCpuRequest" class="distr-label">CPU request</label>
+              <input
+                formControlName="cpuRequest"
+                autotrim
+                type="text"
+                id="defaultControllerCpuRequest"
+                placeholder="100m"
+                class="distr-input" />
+            </div>
+            <div>
+              <label for="defaultControllerMemoryRequest" class="distr-label">Memory request</label>
+              <input
+                formControlName="memoryRequest"
+                autotrim
+                type="text"
+                id="defaultControllerMemoryRequest"
+                placeholder="256Mi"
+                class="distr-input" />
+            </div>
+            <div>
+              <label for="defaultControllerCpuLimit" class="distr-label">CPU limit</label>
+              <input
+                formControlName="cpuLimit"
+                autotrim
+                type="text"
+                id="defaultControllerCpuLimit"
+                placeholder="1"
+                class="distr-input" />
+            </div>
+            <div>
+              <label for="defaultControllerMemoryLimit" class="distr-label">Memory limit</label>
+              <input
+                formControlName="memoryLimit"
+                autotrim
+                type="text"
+                id="defaultControllerMemoryLimit"
+                placeholder="256Mi"
+                class="distr-input" />
+            </div>
+          </div>
+        }
+      </div>
+
       @if (featureFlags.isLicensingEnabled()) {
         <div>
           <input

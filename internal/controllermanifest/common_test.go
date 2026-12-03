@@ -126,3 +126,64 @@ func TestKubernetesManifestRendersPodScheduling(t *testing.T) {
 	}))
 	g.Expect(deployment.Spec.Template.Labels).To(HaveKeyWithValue("app", "distr-controller"))
 }
+
+func TestKubernetesManifestRendersControllerResources(t *testing.T) {
+	g := NewWithT(t)
+	dt := currentTarget(types.DeploymentTypeKubernetes, false)
+
+	// Without targetResources the template falls back to the built-in default.
+	fallback := render(g, dt, templateData(dt))
+	g.Expect(fallback).To(ContainSubstring(`memory: "256Mi"`))
+	g.Expect(fallback).To(ContainSubstring(`cpu: "500m"`))
+
+	// A resources value, whether set on the target or inherited from the organization default,
+	// is rendered into the controller Deployment.
+	data := templateData(dt)
+	data["targetResources"] = &types.DeploymentTargetResources{
+		CPURequest:    "100m",
+		MemoryRequest: "512Mi",
+		CPULimit:      "1",
+		MemoryLimit:   "1Gi",
+	}
+	custom := render(g, dt, data)
+	g.Expect(custom).To(ContainSubstring(`memory: "1Gi"`))
+	g.Expect(custom).To(ContainSubstring(`cpu: "1"`))
+	g.Expect(custom).To(ContainSubstring(`memory: "512Mi"`))
+	g.Expect(custom).To(ContainSubstring(`cpu: "100m"`))
+	g.Expect(custom).NotTo(ContainSubstring(`cpu: "500m"`))
+}
+
+func TestOrganizationDefaultControllerResources(t *testing.T) {
+	orgDefault := &types.DeploymentTargetResources{
+		CPURequest: "200m", MemoryRequest: "300Mi", CPULimit: "2", MemoryLimit: "2Gi",
+	}
+	targetOwn := &types.DeploymentTargetResources{
+		CPURequest: "100m", MemoryRequest: "128Mi", CPULimit: "1", MemoryLimit: "1Gi",
+	}
+	org := types.OrganizationWithBranding{Organization: types.Organization{DefaultControllerResources: orgDefault}}
+
+	tests := []struct {
+		name   string
+		typ    types.DeploymentType
+		target *types.DeploymentTargetResources
+		org    types.OrganizationWithBranding
+		want   *types.DeploymentTargetResources
+	}{
+		{"kubernetes target inherits org default", types.DeploymentTypeKubernetes, nil, org, orgDefault},
+		{"target resources win over org default", types.DeploymentTypeKubernetes, targetOwn, org, targetOwn},
+		{"docker target ignores org default", types.DeploymentTypeDocker, nil, org, nil},
+		{
+			"no org default and no target resources", types.DeploymentTypeKubernetes, nil,
+			types.OrganizationWithBranding{},
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			dt := currentTarget(tt.typ, false)
+			dt.Resources = tt.target
+			g.Expect(controllerResources(dt, tt.org)).To(Equal(tt.want))
+		})
+	}
+}
